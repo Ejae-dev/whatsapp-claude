@@ -57,15 +57,24 @@ async function pollForMessages() {
 
   try {
     const chats = await client.getChats();
-    // Find "message yourself" chat - try @lid first for reading, but send to @c.us
-    const selfChat = chats.find(c => c.id._serialized.endsWith('@lid'));
-    const myId = client.info?.wid?._serialized; // @c.us ID for sending
+    // Find "message yourself" chat by matching own phone number
+    const myNumber = client.info?.wid?.user;
+    const myId = client.info?.wid?._serialized;
+    let selfChat = chats.find(c => c.name === 'You' || c.isMe);
+    if (!selfChat) {
+      selfChat = chats.find(c => c.id.user === myNumber);
+    }
+    if (!selfChat) {
+      selfChat = chats.find(c => c.id._serialized.endsWith('@lid'));
+    }
+
+    if (!selfChat) return;
 
     if (selfChat && myId) {
       const messages = await selfChat.fetchMessages({ limit: 1 });
       const lastMsg = messages[0];
 
-      if (lastMsg && lastMsg.id._serialized !== lastMessageId && lastMsg.fromMe) {
+      if (lastMsg && lastMsg.id._serialized !== lastMessageId) {
         const text = lastMsg.body.trim();
 
         // Only process messages starting with /claude
@@ -139,7 +148,7 @@ async function pollForMessages() {
       }
     }
   } catch (err) {
-    // Ignore errors during polling
+    console.error('❌ Poll error:', err.message);
   }
 }
 
