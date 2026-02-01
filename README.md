@@ -49,7 +49,9 @@ send any message starting with `/claude` to your own chat:
 /claude create a python script that prints hello world
 ```
 
-claude code runs in your project directory with full access to your tools and files.
+### /status
+
+send `/status` to check if a task is currently running and see what it is, or get "idle" if nothing is running.
 
 ## run on a schedule (cron)
 
