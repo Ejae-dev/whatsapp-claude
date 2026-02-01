@@ -48,98 +48,122 @@ client.on('auth_failure', msg => {
   console.error('❌ Auth failure:', msg);
 });
 
-// Polling fallback - check for new messages every 2 seconds
+// Polling state
 let lastMessageId = null;
 let isProcessing = false;
+let isPolling = false;
+const taskQueue = [];
+
+async function getSelfChat() {
+  const chats = await client.getChats();
+  const myNumber = client.info?.wid?.user;
+  let selfChat = chats.find(c => c.name === 'You' || c.isMe);
+  if (!selfChat) selfChat = chats.find(c => c.id.user === myNumber);
+  if (!selfChat) selfChat = chats.find(c => c.id._serialized.endsWith('@lid'));
+  return selfChat;
+}
+
+async function processQueue() {
+  if (isProcessing || taskQueue.length === 0) return;
+
+  const task = taskQueue.shift();
+  isProcessing = true;
+
+  const myId = client.info?.wid?._serialized;
+  console.log(`\n📨 Task: "${task}"`);
+  console.log(`📂 Working dir: ${WORKSPACE}\n`);
+
+  const args = ['-p', task, '--dangerously-skip-permissions'];
+  console.log(`⚙️  Running: claude ${args.join(' ')}\n`);
+
+  const child = spawn('claude', args, {
+    cwd: WORKSPACE,
+    env: { ...process.env, FORCE_COLOR: '0' },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+
+  let stdout = '';
+  let stderr = '';
+
+  child.stdout.on('data', (data) => {
+    process.stdout.write(data);
+    stdout += data.toString();
+  });
+
+  child.stderr.on('data', (data) => {
+    process.stderr.write(data);
+    stderr += data.toString();
+  });
+
+  child.on('close', async (code) => {
+    console.log('📥 Command finished with code:', code);
+
+    let result = stdout || stderr || 'Done (no output)';
+    result = result.replace(/\x1B\[[0-9;]*[a-zA-Z]/g, '');
+
+    console.log('📤 Result preview:', result.slice(0, 300));
+
+    try {
+      const MAX_LENGTH = 4000;
+      if (result.length > MAX_LENGTH) {
+        for (let i = 0; i < result.length; i += MAX_LENGTH) {
+          await safeSendMessage(client, myId, result.slice(i, i + MAX_LENGTH));
+        }
+      } else {
+        await safeSendMessage(client, myId, result);
+      }
+      console.log('✅ Sent response to WhatsApp');
+    } catch (sendErr) {
+      console.error('❌ Failed to send response:', sendErr.message);
+    }
+
+    isProcessing = false;
+    processQueue();
+  });
+
+  child.on('error', (err) => {
+    console.error('❌ Spawn error:', err.message);
+    isProcessing = false;
+    processQueue();
+  });
+}
 
 async function pollForMessages() {
-  if (isProcessing) return;
+  if (isPolling) return;
+  isPolling = true;
 
   try {
-    const chats = await client.getChats();
-    // Find "message yourself" chat - try @lid first for reading, but send to @c.us
-    const selfChat = chats.find(c => c.id._serialized.endsWith('@lid'));
-    const myId = client.info?.wid?._serialized; // @c.us ID for sending
+    const selfChat = await getSelfChat();
+    const myId = client.info?.wid?._serialized;
+    if (!selfChat || !myId) return;
 
-    if (selfChat && myId) {
-      const messages = await selfChat.fetchMessages({ limit: 1 });
-      const lastMsg = messages[0];
+    const messages = await selfChat.fetchMessages({ limit: 1 });
+    const lastMsg = messages[0];
+    if (!lastMsg || lastMsg.id._serialized === lastMessageId) return;
 
-      if (lastMsg && lastMsg.id._serialized !== lastMessageId && lastMsg.fromMe) {
-        const text = lastMsg.body.trim();
+    const text = lastMsg.body.trim();
 
-        // Only process messages starting with /claude
-        if (text.toLowerCase().startsWith('/claude ')) {
-          lastMessageId = lastMsg.id._serialized;
-          const task = text.slice(8).trim(); // Remove "/claude "
+    if (text.toLowerCase().startsWith('/claude ')) {
+      lastMessageId = lastMsg.id._serialized;
+      const task = text.slice(8).trim();
+      if (!task) return;
 
-          if (task) {
-            isProcessing = true;
-            console.log(`\n📨 Task: "${task}"`);
-            console.log(`📂 Working dir: ${WORKSPACE}\n`);
+      taskQueue.push(task);
 
-            try {
-              await safeSendMessage(client, myId, '🚀 Starting Claude Code...');
-            } catch (e) {
-              console.log('⚠️ Could not send start message:', e.message);
-            }
-
-            console.log(`⚙️  Running: claude -p "${task}" --dangerously-skip-permissions\n`);
-
-            const child = spawn('claude', ['-p', task, '--dangerously-skip-permissions'], {
-              cwd: WORKSPACE,
-              env: { ...process.env, FORCE_COLOR: '0' },
-              stdio: ['ignore', 'pipe', 'pipe'] // Close stdin, capture stdout/stderr
-            });
-
-            let stdout = '';
-            let stderr = '';
-
-            child.stdout.on('data', (data) => {
-              stdout += data.toString();
-            });
-
-            child.stderr.on('data', (data) => {
-              stderr += data.toString();
-            });
-
-            child.on('close', async (code) => {
-              console.log('📥 Command finished with code:', code);
-
-              let result = stdout || stderr || 'Done (no output)';
-              result = result.replace(/\x1B\[[0-9;]*[a-zA-Z]/g, '');
-
-              console.log('📤 Result preview:', result.slice(0, 300));
-
-              try {
-                const MAX_LENGTH = 4000;
-                if (result.length > MAX_LENGTH) {
-                  for (let i = 0; i < result.length; i += MAX_LENGTH) {
-                    await safeSendMessage(client, myId, result.slice(i, i + MAX_LENGTH));
-                  }
-                } else {
-                  await safeSendMessage(client, myId, result);
-                }
-                console.log('✅ Sent response to WhatsApp');
-              } catch (sendErr) {
-                console.error('❌ Failed to send response:', sendErr.message);
-              }
-
-              isProcessing = false;
-            });
-
-            child.on('error', (err) => {
-              console.error('❌ Spawn error:', err.message);
-              isProcessing = false;
-            });
-          }
-        } else if (lastMsg.id._serialized !== lastMessageId) {
-          lastMessageId = lastMsg.id._serialized;
-        }
+      if (isProcessing) {
+        const position = taskQueue.length;
+        await safeSendMessage(client, myId, `📋 Queued (position #${position}). Current task still running.`);
+        console.log(`📋 Task queued at position #${position}: "${task}"`);
+      } else {
+        processQueue();
       }
+    } else if (lastMsg.id._serialized !== lastMessageId) {
+      lastMessageId = lastMsg.id._serialized;
     }
   } catch (err) {
-    // Ignore errors during polling
+    console.error('❌ Poll error:', err.message);
+  } finally {
+    isPolling = false;
   }
 }
 
