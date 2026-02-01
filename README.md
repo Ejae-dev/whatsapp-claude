@@ -49,7 +49,9 @@ send any message starting with `/claude` to your own chat:
 /claude create a python script that prints hello world
 ```
 
-claude code runs in your project directory with full access to your tools and files.
+### task timeout
+
+tasks are automatically killed after 30 minutes to prevent the bot from getting stuck on a hanging process. you'll get a timeout notification when this happens.
 
 ## run on a schedule (cron)
 
@@ -81,6 +83,7 @@ you can also combine cron with whatsapp - have cron trigger a task and pipe the 
 - spawns claude code as a child process with `-p` (prompt mode)
 - captures stdout, strips ansi codes, chunks to 4000 chars (whatsapp limit)
 - sends result back with retry logic (3 attempts, 3s between)
+- kills tasks that exceed 30 minutes
 
 ## notes
 

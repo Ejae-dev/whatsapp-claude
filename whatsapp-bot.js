@@ -4,6 +4,7 @@ import { spawn } from 'child_process';
 import qrcode from 'qrcode-terminal';
 
 const WORKSPACE = process.cwd();
+const TASK_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 
 // Step 2: Pin WhatsApp Web version to avoid compatibility issues
 const client = new Client({
@@ -103,7 +104,15 @@ async function pollForMessages() {
               stderr += data.toString();
             });
 
+            // Timeout: kill if Claude hangs for 30 minutes
+            const timeoutTimer = setTimeout(() => {
+              console.log('⏰ Task timed out after 30 minutes');
+              child.kill();
+              safeSendMessage(client, myId, '⏰ Task timed out after 30 minutes and was killed.').catch(() => {});
+            }, TASK_TIMEOUT_MS);
+
             child.on('close', async (code) => {
+              clearTimeout(timeoutTimer);
               console.log('📥 Command finished with code:', code);
 
               let result = stdout || stderr || 'Done (no output)';
@@ -129,6 +138,7 @@ async function pollForMessages() {
             });
 
             child.on('error', (err) => {
+              clearTimeout(timeoutTimer);
               console.error('❌ Spawn error:', err.message);
               isProcessing = false;
             });
