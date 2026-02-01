@@ -48,6 +48,18 @@ client.on('auth_failure', msg => {
   console.error('❌ Auth failure:', msg);
 });
 
+// Convert markdown formatting to WhatsApp formatting
+function markdownToWhatsApp(text) {
+  return text
+    // Bold: **text** or __text__ → *text*
+    .replace(/\*\*(.+?)\*\*/g, '*$1*')
+    .replace(/__(.+?)__/g, '*$1*')
+    // Headings: # heading → *heading*
+    .replace(/^#{1,6}\s+(.+)$/gm, '*$1*')
+    // Links: [text](url) → text (url)
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)');
+}
+
 // Polling fallback - check for new messages every 2 seconds
 let lastMessageId = null;
 let isProcessing = false;
@@ -108,6 +120,7 @@ async function pollForMessages() {
 
               let result = stdout || stderr || 'Done (no output)';
               result = result.replace(/\x1B\[[0-9;]*[a-zA-Z]/g, '');
+              result = markdownToWhatsApp(result);
 
               console.log('📤 Result preview:', result.slice(0, 300));
 
