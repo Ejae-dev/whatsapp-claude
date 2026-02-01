@@ -51,10 +51,9 @@ client.on('auth_failure', msg => {
 // Polling fallback - check for new messages every 2 seconds
 let lastMessageId = null;
 let isProcessing = false;
+let currentChild = null;
 
 async function pollForMessages() {
-  if (isProcessing) return;
-
   try {
     const chats = await client.getChats();
     // Find "message yourself" chat - try @lid first for reading, but send to @c.us
@@ -67,6 +66,21 @@ async function pollForMessages() {
 
       if (lastMsg && lastMsg.id._serialized !== lastMessageId && lastMsg.fromMe) {
         const text = lastMsg.body.trim();
+
+        // /cancel command - kill running task
+        if (text.toLowerCase() === '/cancel') {
+          lastMessageId = lastMsg.id._serialized;
+          if (currentChild) {
+            currentChild.kill();
+            await safeSendMessage(client, myId, '🛑 Task cancelled.');
+            console.log('🛑 Task cancelled by user');
+          } else {
+            await safeSendMessage(client, myId, 'No task is currently running.');
+          }
+          return;
+        }
+
+        if (isProcessing) return;
 
         // Only process messages starting with /claude
         if (text.toLowerCase().startsWith('/claude ')) {
@@ -91,6 +105,7 @@ async function pollForMessages() {
               env: { ...process.env, FORCE_COLOR: '0' },
               stdio: ['ignore', 'pipe', 'pipe'] // Close stdin, capture stdout/stderr
             });
+            currentChild = child;
 
             let stdout = '';
             let stderr = '';
@@ -126,11 +141,13 @@ async function pollForMessages() {
               }
 
               isProcessing = false;
+              currentChild = null;
             });
 
             child.on('error', (err) => {
               console.error('❌ Spawn error:', err.message);
               isProcessing = false;
+              currentChild = null;
             });
           }
         } else if (lastMsg.id._serialized !== lastMessageId) {
