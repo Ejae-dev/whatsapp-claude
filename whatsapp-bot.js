@@ -1,7 +1,10 @@
 import pkg from 'whatsapp-web.js';
-const { Client, LocalAuth } = pkg;
+const { Client, LocalAuth, MessageMedia } = pkg;
 import { spawn } from 'child_process';
 import qrcode from 'qrcode-terminal';
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
 
 const WORKSPACE = process.cwd();
 
@@ -78,15 +81,35 @@ async function pollForMessages() {
             console.log(`\n📨 Task: "${task}"`);
             console.log(`📂 Working dir: ${WORKSPACE}\n`);
 
+            // Handle media attachment
+            let mediaPath = null;
+            if (lastMsg.hasMedia) {
+              try {
+                const media = await lastMsg.downloadMedia();
+                if (media) {
+                  const ext = media.mimetype.split('/')[1] || 'bin';
+                  mediaPath = path.join(os.tmpdir(), `wa-media-${Date.now()}.${ext}`);
+                  fs.writeFileSync(mediaPath, Buffer.from(media.data, 'base64'));
+                  console.log(`📎 Media saved to ${mediaPath}`);
+                }
+              } catch (err) {
+                console.error('❌ Failed to download media:', err.message);
+              }
+            }
+
+            const prompt = mediaPath
+              ? `${task}\n\n[Attached file: ${mediaPath}]`
+              : task;
+
             try {
               await safeSendMessage(client, myId, '🚀 Starting Claude Code...');
             } catch (e) {
               console.log('⚠️ Could not send start message:', e.message);
             }
 
-            console.log(`⚙️  Running: claude -p "${task}" --dangerously-skip-permissions\n`);
+            console.log(`⚙️  Running: claude -p "${prompt}" --dangerously-skip-permissions\n`);
 
-            const child = spawn('claude', ['-p', task, '--dangerously-skip-permissions'], {
+            const child = spawn('claude', ['-p', prompt, '--dangerously-skip-permissions'], {
               cwd: WORKSPACE,
               env: { ...process.env, FORCE_COLOR: '0' },
               stdio: ['ignore', 'pipe', 'pipe'] // Close stdin, capture stdout/stderr
@@ -104,6 +127,7 @@ async function pollForMessages() {
             });
 
             child.on('close', async (code) => {
+              if (mediaPath) { try { fs.unlinkSync(mediaPath); } catch (_) {} }
               console.log('📥 Command finished with code:', code);
 
               let result = stdout || stderr || 'Done (no output)';
@@ -129,6 +153,7 @@ async function pollForMessages() {
             });
 
             child.on('error', (err) => {
+              if (mediaPath) { try { fs.unlinkSync(mediaPath); } catch (_) {} }
               console.error('❌ Spawn error:', err.message);
               isProcessing = false;
             });
