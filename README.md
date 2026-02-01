@@ -49,7 +49,16 @@ send any message starting with `/claude` to your own chat:
 /claude create a python script that prints hello world
 ```
 
-claude code runs in your project directory with full access to your tools and files.
+### image/file support
+
+attach an image to your `/claude` message to send it to claude as context:
+
+```
+[attach an image] /claude describe this screenshot
+[attach a file] /claude review this code
+```
+
+the media is downloaded, saved temporarily, and the file path is included in the prompt so claude code can read it directly. temp files are cleaned up after the task completes.
 
 ## run on a schedule (cron)
 
@@ -81,6 +90,7 @@ you can also combine cron with whatsapp - have cron trigger a task and pipe the 
 - spawns claude code as a child process with `-p` (prompt mode)
 - captures stdout, strips ansi codes, chunks to 4000 chars (whatsapp limit)
 - sends result back with retry logic (3 attempts, 3s between)
+- supports media attachments by including file path in the prompt
 
 ## notes
 
