@@ -77,25 +77,26 @@ async function pollForMessages() {
       if (lastMsg && lastMsg.id._serialized !== lastMessageId) {
         const text = lastMsg.body.trim();
 
-        // Only process messages starting with /claude
-        if (text.toLowerCase().startsWith('/claude ')) {
+        // Process /claude (new session) or /cc (continue session)
+        const isNewSession = text.toLowerCase().startsWith('/claude ');
+        const isContinue = text.toLowerCase().startsWith('/cc ');
+
+        if (isNewSession || isContinue) {
           lastMessageId = lastMsg.id._serialized;
-          const task = text.slice(8).trim(); // Remove "/claude "
+          const task = isNewSession ? text.slice(8).trim() : text.slice(4).trim();
 
           if (task) {
             isProcessing = true;
-            console.log(`\n📨 Task: "${task}"`);
+            const mode = isContinue ? 'continue' : 'new';
+            console.log(`\n📨 Task (${mode}): "${task}"`);
             console.log(`📂 Working dir: ${WORKSPACE}\n`);
 
-            try {
-              await safeSendMessage(client, myId, '🚀 Starting Claude Code...');
-            } catch (e) {
-              console.log('⚠️ Could not send start message:', e.message);
-            }
+            const args = ['-p', task, '--dangerously-skip-permissions'];
+            if (isContinue) args.push('--continue');
 
-            console.log(`⚙️  Running: claude -p "${task}" --dangerously-skip-permissions\n`);
+            console.log(`⚙️  Running: claude ${args.join(' ')}\n`);
 
-            const child = spawn('claude', ['-p', task, '--dangerously-skip-permissions'], {
+            const child = spawn('claude', args, {
               cwd: WORKSPACE,
               env: { ...process.env, FORCE_COLOR: '0' },
               stdio: ['ignore', 'pipe', 'pipe'] // Close stdin, capture stdout/stderr

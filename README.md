@@ -49,7 +49,17 @@ send any message starting with `/claude` to your own chat:
 /claude create a python script that prints hello world
 ```
 
-claude code runs in your project directory with full access to your tools and files.
+### continue a conversation
+
+use `/cc` to continue the previous session with full context:
+
+```
+/claude build a login page
+/cc now add a forgot password link
+/cc make the button blue
+```
+
+each `/claude` starts a fresh session. each `/cc` continues where the last one left off.
 
 ## run on a schedule (cron)
 
