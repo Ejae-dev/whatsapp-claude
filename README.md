@@ -49,7 +49,9 @@ send any message starting with `/claude` to your own chat:
 /claude create a python script that prints hello world
 ```
 
-claude code runs in your project directory with full access to your tools and files.
+### task queue
+
+if you send a `/claude` message while a task is already running, it gets queued automatically. you'll get a confirmation with your position in the queue. tasks run one at a time in order.
 
 ## run on a schedule (cron)
 
@@ -81,6 +83,7 @@ you can also combine cron with whatsapp - have cron trigger a task and pipe the 
 - spawns claude code as a child process with `-p` (prompt mode)
 - captures stdout, strips ansi codes, chunks to 4000 chars (whatsapp limit)
 - sends result back with retry logic (3 attempts, 3s between)
+- queues concurrent tasks and processes them sequentially
 
 ## notes
 
