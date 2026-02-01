@@ -79,7 +79,7 @@ you can also combine cron with whatsapp - have cron trigger a task and pipe the 
 - uses [whatsapp-web.js](https://github.com/pedroslopez/whatsapp-web.js) to connect to whatsapp
 - polls your "message yourself" chat every 2 seconds
 - spawns claude code as a child process with `-p` (prompt mode)
-- captures stdout, strips ansi codes, chunks to 4000 chars (whatsapp limit)
+- captures stdout, strips ansi codes, converts markdown to whatsapp formatting, chunks to 4000 chars (whatsapp limit)
 - sends result back with retry logic (3 attempts, 3s between)
 
 ## notes
