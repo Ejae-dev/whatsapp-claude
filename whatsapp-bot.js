@@ -57,36 +57,46 @@ async function pollForMessages() {
 
   try {
     const chats = await client.getChats();
-    // Find "message yourself" chat - try @lid first for reading, but send to @c.us
-    const selfChat = chats.find(c => c.id._serialized.endsWith('@lid'));
-    const myId = client.info?.wid?._serialized; // @c.us ID for sending
+    // Find "message yourself" chat by matching own phone number
+    const myNumber = client.info?.wid?.user;
+    const myId = client.info?.wid?._serialized;
+    let selfChat = chats.find(c => c.name === 'You' || c.isMe);
+    if (!selfChat) {
+      selfChat = chats.find(c => c.id.user === myNumber);
+    }
+    if (!selfChat) {
+      selfChat = chats.find(c => c.id._serialized.endsWith('@lid'));
+    }
+
+    if (!selfChat) return;
 
     if (selfChat && myId) {
       const messages = await selfChat.fetchMessages({ limit: 1 });
       const lastMsg = messages[0];
 
-      if (lastMsg && lastMsg.id._serialized !== lastMessageId && lastMsg.fromMe) {
+      if (lastMsg && lastMsg.id._serialized !== lastMessageId) {
         const text = lastMsg.body.trim();
 
-        // Only process messages starting with /claude
-        if (text.toLowerCase().startsWith('/claude ')) {
+        // Process /claude (new session) or /cc (continue session)
+        const isNewSession = text.toLowerCase().startsWith('/claude ');
+        const isContinue = text.toLowerCase().startsWith('/cc ');
+
+        if (isNewSession || isContinue) {
           lastMessageId = lastMsg.id._serialized;
-          const task = text.slice(8).trim(); // Remove "/claude "
+          const task = isNewSession ? text.slice(8).trim() : text.slice(4).trim();
 
           if (task) {
             isProcessing = true;
-            console.log(`\n📨 Task: "${task}"`);
+            const mode = isContinue ? 'continue' : 'new';
+            console.log(`\n📨 Task (${mode}): "${task}"`);
             console.log(`📂 Working dir: ${WORKSPACE}\n`);
 
-            try {
-              await safeSendMessage(client, myId, '🚀 Starting Claude Code...');
-            } catch (e) {
-              console.log('⚠️ Could not send start message:', e.message);
-            }
+            const args = ['-p', task, '--dangerously-skip-permissions'];
+            if (isContinue) args.push('--continue');
 
-            console.log(`⚙️  Running: claude -p "${task}" --dangerously-skip-permissions\n`);
+            console.log(`⚙️  Running: claude ${args.join(' ')}\n`);
 
-            const child = spawn('claude', ['-p', task, '--dangerously-skip-permissions'], {
+            const child = spawn('claude', args, {
               cwd: WORKSPACE,
               env: { ...process.env, FORCE_COLOR: '0' },
               stdio: ['ignore', 'pipe', 'pipe'] // Close stdin, capture stdout/stderr
@@ -139,7 +149,7 @@ async function pollForMessages() {
       }
     }
   } catch (err) {
-    // Ignore errors during polling
+    console.error('❌ Poll error:', err.message);
   }
 }
 
